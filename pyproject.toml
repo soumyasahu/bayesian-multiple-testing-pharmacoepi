@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "drugscreen"
+version = "0.1.0"
+description = "Bayesian spike-and-slab screening of drugs in self-controlled claims data"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pymc==5.26.1",
+    "arviz<1.0",
+    "numpy<2.4",
+    "pandas<3",
+    "scipy<1.17",
+    "matplotlib",
+]
+
+[tool.setuptools]
+packages = ["drugscreen"]

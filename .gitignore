@@ -1,0 +1,6 @@
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/
+fdr_curve.png
+simulation/sim_*/
+simulation/fits_*/
