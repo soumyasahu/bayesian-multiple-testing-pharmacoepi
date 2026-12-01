@@ -2,7 +2,7 @@
 
 Code for
 
-> Sahu, S., Hur, K., Bhaumik, D. K. and Gibbons, R. D. Bayesian multiple testing for suicide risk in pharmacoepidemiology: leveraging co-prescription patterns. *Harvard Data Science Review*, to appear.
+> Sahu, S., Hur, K., Bhaumik, D. K. and Gibbons, R. D. Bayesian multiple testing for suicide risk in pharmacoepidemiology: leveraging co-prescription patterns. Manuscript under revision at *Harvard Data Science Review*.
 
 The method screens many drugs at once for an association with an adverse event in claims data. Each person who starts a drug contributes a window before the first fill and a window of the same length after it, so that each person serves as their own control. A hierarchical logistic model gives every drug a random intercept and a random change from the pre-exposure to the post-exposure window. A spike-and-slab prior on the change asks whether a drug departs from the change shared by all drugs, and drugs are selected by bounding the posterior expected false discovery rate. Information on which drugs are often prescribed to the same patients can enter the prior as a drug-by-drug correlation matrix.
 
@@ -106,4 +106,4 @@ If you use this code, please cite the paper above.
 
 ## License
 
-LICENSE_PLACEHOLDER
+Released under the MIT License; see LICENSE.
