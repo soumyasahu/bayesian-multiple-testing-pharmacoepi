@@ -31,21 +31,24 @@ def _cholesky_of_sigma_d(sigma_d, data):
         ) from None
 
 
-def build_model(data, sigma_d=None):
+def build_model(data, sigma_d=None, random="all"):
     """Build the PyMC model.
 
     For drug i, stratum j and window x (0 before, 1 after the first fill),
 
-        logit p = X beta + gamma_i0 + x * delta_i * gamma_i1,
+        logit p = X beta + Z b_i + x * delta_i * g_i,
 
     where X holds an intercept, the covariates and x, so that the coefficient of x is the change
-    common to all drugs. The pairs (gamma_i0, gamma_i1) are bivariate normal with an unknown
-    2 x 2 covariance (LKJ prior on the correlation, half-normal priors on the standard
-    deviations). Without co-prescription information the drugs are independent; with a
-    drug-by-drug correlation matrix sigma_d the stacked vector of pairs has covariance
-    kron(sigma_d, 2 x 2 covariance). The inclusion indicator delta_i of drug i is
-    Bernoulli(pi_i), with a separate pi_i ~ Beta(1, 1) for each drug, and
-    theta_i = delta_i * gamma_i1 is the departure of drug i from the common change.
+    common to all drugs. Z holds the columns of X other than x that have drug-specific effects:
+    the intercept and the covariates with random="all" (the claims-data model of Section 3.2 of
+    the paper), or the intercept alone with random="intercept_period" (the simulations of
+    Section 3.5). The vector (b_i, g_i) of drug i is multivariate normal with an unknown
+    covariance (LKJ prior with shape 2 on the correlation matrix, half-normal priors with scale 5
+    on the standard deviations). Without co-prescription information the drugs are independent;
+    with a drug-by-drug correlation matrix sigma_d the stacked vector of all drugs has covariance
+    kron(sigma_d, that covariance). The inclusion indicator delta_i of drug i is Bernoulli(pi_i),
+    with a separate pi_i ~ Beta(1, 1) for each drug, and theta_i = delta_i * g_i is the departure
+    of drug i from the common change.
 
     Parameters
     ----------
@@ -54,41 +57,57 @@ def build_model(data, sigma_d=None):
     sigma_d : array or DataFrame, optional
         Drug-by-drug correlation matrix. A DataFrame is aligned to the drug labels; an array must
         follow the order of ``data.drugs``. Leave it out to treat the drugs as independent.
+    random : {"all", "intercept_period"}
+        Terms with drug-specific random effects: every column of X ("all", as in the claims-data
+        analyses of the paper) or the intercept and the period only ("intercept_period", as in
+        the simulations).
 
     Returns
     -------
     pymc.Model
     """
+    if random == "all":
+        cols = list(range(data.X.shape[1]))
+    elif random == "intercept_period":
+        cols = [0, data.X.shape[1] - 1]
+    else:
+        raise ValueError("random must be 'all' or 'intercept_period'")
+    k = len(cols)
+    Z = data.X[:, cols[:-1]]
     N = data.n_drugs
     coords = {
         "fixed": data.fixed_names,
         "drug": [str(d) for d in data.drugs],
-        "effect": ["intercept", "period"],
+        "effect": [data.fixed_names[c] for c in cols],
     }
     with pm.Model(coords=coords) as model:
         beta_z = pm.Normal("beta_z", mu=0.0, sigma=1.0, dims="fixed")
         beta = pm.Deterministic("beta", 10.0 * beta_z, dims="fixed")
         chol, _, _ = pm.LKJCholeskyCov(
-            "chol", n=2, eta=2.0, sd_dist=pm.HalfNormal.dist(sigma=5.0), compute_corr=True
+            "chol", n=k, eta=2.0, sd_dist=pm.HalfNormal.dist(sigma=5.0), compute_corr=True
         )
         if sigma_d is None:
-            gamma = pm.MvNormal("gamma", mu=np.zeros(2), chol=chol, dims=("drug", "effect"))
+            gamma = pm.MvNormal("gamma", mu=np.zeros(k), chol=chol, dims=("drug", "effect"))
         else:
             L_d = pt.as_tensor_variable(_cholesky_of_sigma_d(sigma_d, data))
-            gamma_flat = pm.MvNormal("gamma_flat", mu=np.zeros(2 * N), chol=kron(L_d, chol))
-            gamma = pm.Deterministic("gamma", gamma_flat.reshape((N, 2)), dims=("drug", "effect"))
+            gamma_flat = pm.MvNormal("gamma_flat", mu=np.zeros(k * N), chol=kron(L_d, chol))
+            gamma = pm.Deterministic("gamma", gamma_flat.reshape((N, k)), dims=("drug", "effect"))
 
         pi = pm.Beta("pi", alpha=1.0, beta=1.0, dims="drug")
         delta = pm.Bernoulli("delta", p=pi, dims="drug")
-        theta = pm.Deterministic("theta", delta * gamma[:, 1], dims="drug")
+        theta = pm.Deterministic("theta", delta * gamma[:, -1], dims="drug")
 
         idx = data.drug_index
-        eta = pt.dot(data.X, beta) + gamma[idx, 0] + data.period * theta[idx]
+        eta = (
+            pt.dot(data.X, beta)
+            + (gamma[idx, :-1] * Z).sum(axis=1)
+            + data.period * theta[idx]
+        )
         pm.Binomial("events", n=data.n, logit_p=eta, observed=data.events)
     return model
 
 
-def fit(data, sigma_d=None, draws=4000, tune=4000, chains=2, **sample_kwargs):
+def fit(data, sigma_d=None, random="all", draws=4000, tune=4000, chains=2, **sample_kwargs):
     """Fit the model by Markov chain Monte Carlo.
 
     PyMC samples the continuous parameters with the No-U-Turn sampler and the inclusion
@@ -100,6 +119,8 @@ def fit(data, sigma_d=None, draws=4000, tune=4000, chains=2, **sample_kwargs):
     data : ScreenData
     sigma_d : array or DataFrame, optional
         Drug-by-drug correlation matrix; see :func:`build_model`.
+    random : {"all", "intercept_period"}
+        Terms with drug-specific random effects; see :func:`build_model`.
     draws, tune, chains : int
         Retained iterations, warmup iterations and number of chains.
     **sample_kwargs
@@ -109,7 +130,7 @@ def fit(data, sigma_d=None, draws=4000, tune=4000, chains=2, **sample_kwargs):
     -------
     arviz.InferenceData
     """
-    model = build_model(data, sigma_d)
+    model = build_model(data, sigma_d, random)
     with model:
         idata = pm.sample(draws=draws, tune=tune, chains=chains, **sample_kwargs)
     return idata
