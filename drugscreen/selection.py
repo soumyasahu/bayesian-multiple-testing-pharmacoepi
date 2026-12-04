@@ -9,6 +9,21 @@ import pandas as pd
 DEFAULT_THRESHOLDS = np.linspace(0.70, 0.99, 100)
 
 
+def _hdi(draws, prob):
+    """Shortest interval holding a fraction prob of the draws in each row, as in arviz.hdi.
+
+    exp(theta) has a point mass at 1 from the draws with delta_i = 0. A highest-density interval
+    can leave it out when it is below 1 - prob; an equal-tailed interval cannot once it exceeds
+    (1 - prob) / 2.
+    """
+    x = np.sort(draws, axis=1)
+    n = x.shape[1]
+    k = int(np.floor(prob * n))
+    i = np.argmin(x[:, k:] - x[:, : n - k], axis=1)
+    rows = np.arange(x.shape[0])
+    return x[rows, i], x[rows, i + k]
+
+
 def inclusion_probabilities(idata):
     """Posterior inclusion probability of each drug, the posterior mean of delta."""
     pip = idata.posterior["delta"].mean(dim=("chain", "draw"))
@@ -86,24 +101,24 @@ def select(idata, alpha_r, thresholds=None, interval=0.95):
     -------
     pandas.DataFrame, one row per drug, sorted by inclusion probability, with columns
     drug, pip, theta_mean, relative_or (posterior mean of exp(theta)), lower and upper
-    (credible interval of exp(theta)), selected and direction. ``attrs`` holds the threshold,
-    alpha_r and the posterior expected FDR of the selected set.
+    (highest-density credible interval of exp(theta)), selected and direction. ``attrs`` holds
+    the threshold, alpha_r and the posterior expected FDR of the selected set.
     """
     pip = inclusion_probabilities(idata)
     curve = fdr_curve(pip, thresholds)
     t = choose_threshold(curve, alpha_r)
 
-    theta = idata.posterior["theta"].stack(sample=("chain", "draw"))
+    theta = idata.posterior["theta"].stack(sample=("chain", "draw")).transpose("drug", "sample")
     rel = np.exp(theta)
-    tail = (1.0 - interval) / 2.0
+    lower, upper = _hdi(rel.values, interval)
     table = pd.DataFrame(
         {
             "drug": pip.index,
             "pip": pip.to_numpy(),
             "theta_mean": theta.mean("sample").values,
             "relative_or": rel.mean("sample").values,
-            "lower": rel.quantile(tail, dim="sample").values,
-            "upper": rel.quantile(1.0 - tail, dim="sample").values,
+            "lower": lower,
+            "upper": upper,
         }
     )
     table["selected"] = table["pip"] > t

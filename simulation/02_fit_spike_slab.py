@@ -33,8 +33,8 @@ def fit_one(job):
     data = prepare_data(df, drug="drug", period="time", n="n", events="y",
                         covariates=["age", "sex", "age_sex"])
     sigma_d = S.prior_correlation_100(data.n_drugs) if prior == "coprescription" else None
-    idata = fit(data, sigma_d=sigma_d, draws=draws, tune=tune, chains=1, cores=1,
-                progressbar=False, compute_convergence_checks=False)
+    idata = fit(data, sigma_d=sigma_d, random="intercept_period", draws=draws, tune=tune,
+                chains=1, cores=1, progressbar=False, compute_convergence_checks=False)
     inclusion_probabilities(idata).to_frame().to_csv(out, index_label="drug")
     return out
 

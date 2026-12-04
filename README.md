@@ -4,7 +4,7 @@ Code for
 
 > Sahu, S., Hur, K., Bhaumik, D. K. and Gibbons, R. D. Bayesian multiple testing for suicide risk in pharmacoepidemiology: leveraging co-prescription patterns. Manuscript under revision at *Harvard Data Science Review*.
 
-The method screens many drugs at once for an association with an adverse event in claims data. Each person who starts a drug contributes a window before the first fill and a window of the same length after it, so that each person serves as their own control. A hierarchical logistic model gives every drug a random intercept and a random change from the pre-exposure to the post-exposure window. A spike-and-slab prior on the change asks whether a drug departs from the change shared by all drugs, and drugs are selected by bounding the posterior expected false discovery rate. Information on which drugs are often prescribed to the same patients can enter the prior as a drug-by-drug correlation matrix.
+The method screens many drugs at once for an association with an adverse event in claims data. Each person who starts a drug contributes a window before the first fill and a window of the same length after it, so that each person serves as their own control. A hierarchical logistic model gives every drug a random intercept, random covariate effects and a random change from the pre-exposure to the post-exposure window, as in the claims-data analyses of the paper; the simulations keep only the random intercept and change. A spike-and-slab prior on the change asks whether a drug departs from the change shared by all drugs, and drugs are selected by bounding the posterior expected false discovery rate. Information on which drugs are often prescribed to the same patients can enter the prior as a drug-by-drug correlation matrix.
 
 The repository has two parts.
 
@@ -55,7 +55,7 @@ data = prepare_data(df, drug="drug", period="period", n="n", events="events",
 idata = fit(data)
 ```
 
-`fit` runs two chains of 4,000 warmup and 4,000 retained iterations by default; other arguments of `pymc.sample` can be passed through. It returns an ArviZ `InferenceData` object. In its posterior, `theta` is each drug's departure from the common change on the log odds scale, `delta` holds the inclusion indicators, `pi` holds the inclusion probability of each drug (each with a Beta(1, 1) prior), and `beta` holds the fixed effects, the last of which is the common change. Check convergence as for any PyMC fit, for example with `arviz.summary(idata, var_names=["beta", "chol_stds"])`.
+`fit` runs two chains of 4,000 warmup and 4,000 retained iterations by default; other arguments of `pymc.sample` can be passed through. By default every column of the design (the intercept, the covariates and the period) has a drug-specific random effect, as in the claims-data analyses of the paper; `fit(data, random="intercept_period")` keeps only the random intercept and change, as in the simulations. It returns an ArviZ `InferenceData` object. In its posterior, `theta` is each drug's departure from the common change on the log odds scale, `delta` holds the inclusion indicators, `pi` holds the inclusion probability of each drug (each with a Beta(1, 1) prior), and `beta` holds the fixed effects, the last of which is the common change. Check convergence as for any PyMC fit, for example with `arviz.summary(idata, var_names=["beta", "chol_stds"])`.
 
 ## Choosing alpha_R and selecting drugs
 
@@ -69,7 +69,7 @@ table = select(idata, alpha_r=0.05)
 
 The posterior expected FDR is computed under the model and does not guarantee frequentist FDR control, especially when events are rare or few drugs are screened. In the paper alpha_R was calibrated by simulation: with 922 drugs, alpha_R = 0.02 gave an FDR close to 0.05. The grid can be changed with the `thresholds` argument of `fdr_curve` and `select`.
 
-`select` returns one row per drug with the inclusion probability (`pip`), the posterior mean of theta, the posterior mean of the relative odds ratio exp(theta) with a 95% credible interval, whether the drug was selected, and the direction of the departure (increased or decreased risk relative to the common change). The threshold used and the posterior expected FDR of the selected set are in `table.attrs`.
+`select` returns one row per drug with the inclusion probability (`pip`), the posterior mean of theta, the posterior mean of the relative odds ratio exp(theta) with a 95% highest-density credible interval, whether the drug was selected, and the direction of the departure (increased or decreased risk relative to the common change). The threshold used and the posterior expected FDR of the selected set are in `table.attrs`.
 
 ## Using co-prescription information
 
